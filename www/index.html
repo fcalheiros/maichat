@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mai Chat</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #eee; }
+    body { display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); position: relative; }
+    header { padding: 8px 12px; background: #1e1e1e; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #2d2d2d; flex-shrink: 0; }
+    .header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .header-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .model-bar { display: flex; gap: 6px; align-items: center; min-width: 0; flex: 1; }
+    .model-bar select, .model-bar input { padding: 6px 8px; font-size: 13px; border-radius: 6px; min-width: 0; }
+    .model-bar select { max-width: 210px; flex: 1; }
+    #settingsPanel { display: none; flex-direction: column; gap: 8px; padding: 12px 14px; background: #191919; border-bottom: 1px solid #2d2d2d; flex-shrink: 0; max-height: 65dvh; overflow-y: auto; }
+    #settingsPanel.open { display: flex; }
+    label { font-size: 12px; color: #aaa; display: flex; flex-direction: column; gap: 4px; }
+    input, select, button { padding: 10px; border-radius: 8px; border: 1px solid #333; background: #242424; color: #fff; font-size: 15px; }
+    header button { padding: 6px 10px; font-size: 13px; border-radius: 6px; }
+    button { cursor: pointer; flex-shrink: 0; }
+    .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; }
+    header .icon-btn { min-width: 32px; padding: 6px 8px; font-size: 14px; line-height: 1; }
+    .row-inline { display: flex; gap: 6px; align-items: center; }
+    .row-inline select, .row-inline input { flex: 1; min-width: 0; }
+
+    /* About modal */
+    #aboutBackdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #aboutBackdrop.open { display: flex; }
+    #aboutModal {
+      width: min(92vw, 340px);
+      background: #1d1d1d;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+    .about-modal-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .about-modal-top strong { font-size: 15px; color: #fff; }
+    .about-modal-top button { padding: 4px 9px; font-size: 14px; line-height: 1; border-radius: 6px; }
+    #aboutModal p { margin: 0; font-size: 13px; color: #ccc; line-height: 1.4; }
+    #aboutModal a { font-size: 13px; color: #60a5fa; text-decoration: none; word-break: break-all; }
+    #aboutModal a:hover { text-decoration: underline; }
+
+    /* Hidden left drawer */
+    #drawerBackdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 30;
+    }
+    #drawerBackdrop.open { display: block; }
+    #historyDrawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: min(82vw, 310px);
+      background: #181818;
+      border-right: 1px solid #2d2d2d;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(-100%);
+      transition: transform 0.2s ease;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    #historyDrawer.open { transform: translateX(0); }
+    .drawer-top {
+      padding: 10px 12px;
+      background: #1e1e1e;
+      border-bottom: 1px solid #2b2b2b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .drawer-top strong { font-size: 15px; }
+    .drawer-top-actions { display: flex; gap: 6px; }
+    .drawer-top button { padding: 6px 10px; font-size: 14px; line-height: 1; border-radius: 6px; }
+    #chatHistoryList {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .chat-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: #222222;
+      border: 1px solid transparent;
+      min-width: 0;
+    }
+    .chat-row.active {
+      background: #29364e;
+      border-color: #3b6fd8;
+    }
+    .chat-select-btn {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      padding: 4px 2px;
+      text-align: left;
+      font-size: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chat-del-btn {
+      padding: 4px 9px;
+      font-size: 14px;
+      line-height: 1.2;
+      border-radius: 6px;
+      background: #332224;
+      border-color: #5a2c31;
+      color: #ff9aa2;
+      flex-shrink: 0;
+    }
+
+    #messages { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+    .msg code { background: rgba(0, 0, 0, 0.35); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 0.92em; }
+    .msg pre { background: rgba(0, 0, 0, 0.45); padding: 8px 10px; border-radius: 8px; overflow-x: auto; margin: 6px 0 0; white-space: pre; }
+    .msg pre code { background: transparent; padding: 0; }
+    .user { align-self: flex-end; background: #2563eb; }
+    .model { align-self: flex-start; background: #2a2a2a; }
+    .msg img { max-width: min(240px, 65vw); max-height: 32dvh; object-fit: cover; border-radius: 8px; display: block; margin-top: 6px; }
+    .speak-btn { margin-top: 6px; padding: 4px 10px; font-size: 14px; line-height: 1.2; background: #383838; }
+    .speak-btn.speaking { background: #991b1b; border-color: #ef4444; color: #fff; }
+    #previewBar { display: none; align-items: center; gap: 8px; padding: 6px 12px; background: #181818; font-size: 12px; flex-shrink: 0; }
+    #previewBar.active { display: flex; }
+    #previewImg { height: 40px; border-radius: 4px; }
+    footer { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 10px; background: #1e1e1e; display: flex; gap: 6px; border-top: 1px solid #2d2d2d; flex-shrink: 0; }
+    #prompt { flex: 1; min-width: 0; }
+    @media (min-aspect-ratio: 3/4), (min-width: 500px) { .msg { max-width: 72%; } #settingsPanel { max-width: 760px; width: 100%; margin: 0 auto; } }
+    @media (max-height: 480px) { header { padding: 6px 10px; } footer { padding: 6px 8px; } input, select, button { padding: 7px 9px; font-size: 14px; } .msg { padding: 8px 11px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <button type="button" title="Chats" aria-label="Chats" onclick="toggleHistoryDrawer()">☰</button>
+      <div class="model-bar">
+        <select id="modelSelect" title="Select model" aria-label="Select model" onchange="handleModelSelectChange()">
+          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+          <option value="custom">Custom model...</option>
+        </select>
+        <input id="modelCustom" type="text" placeholder="e.g. gemma-3-27b-it" style="display:none;" onchange="persistActiveModel()" />
+        <button id="refreshModelsBtn" class="icon-btn" type="button" title="Refresh models" aria-label="Refresh models" onclick="fetchModels(true)">↻</button>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" type="button" title="Settings" aria-label="Settings" onclick="toggleSettings()">⚙</button>
+    </div>
+  </header>
+
+  <div id="drawerBackdrop" onclick="closeHistoryDrawer()"></div>
+  <aside id="historyDrawer" aria-label="Chat history">
+    <div class="drawer-top">
+      <strong>History</strong>
+      <div class="drawer-top-actions">
+        <button type="button" title="New chat" aria-label="New chat" onclick="createNewChat()">+</button>
+        <button type="button" title="Close" aria-label="Close" onclick="closeHistoryDrawer()">×</button>
+      </div>
+    </div>
+    <div id="chatHistoryList"></div>
+  </aside>
+
+  <div id="aboutBackdrop" onclick="closeAboutModal()">
+    <div id="aboutModal" role="dialog" aria-modal="true" aria-label="About" onclick="event.stopPropagation()">
+      <div class="about-modal-top">
+        <strong>About — Mai Chat</strong>
+        <button type="button" title="Close" aria-label="Close" onclick="closeAboutModal()">×</button>
+      </div>
+      <p>Generated on the latest version with rich text rendering, chat history, voice input &amp; TTS.</p>
+      <a href="https://github.com/fcalheiros/maichat" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this.href)">https://github.com/fcalheiros/maichat</a>
+    </div>
+  </div>
+
+  <div id="settingsPanel">
+    <label>Models base URL<input id="baseUrl" type="text" placeholder="https://generativelanguage.googleapis.com/v1beta/models/" /></label>
+    <label>API Key<input id="apiKey" type="password" placeholder="Paste your API Key" /></label>
+    <label>Voice language (TTS / Mic)
+      <div class="row-inline">
+        <select id="voiceLangSelect" onchange="syncCustomLangInput()">
+          <option value="pt-PT">Portuguese (Portugal) - pt-PT</option>
+          <option value="pt-BR">Portuguese (Brazil) - pt-BR</option>
+          <option value="en-US">English (US) - en-US</option>
+          <option value="en-GB">English (UK) - en-GB</option>
+          <option value="es-ES">Spanish (Spain) - es-ES</option>
+          <option value="fr-FR">French - fr-FR</option>
+          <option value="de-DE">German - de-DE</option>
+          <option value="it-IT">Italian - it-IT</option>
+          <option value="ja-JP">Japanese - ja-JP</option>
+          <option value="custom">Other BCP-47 code...</option>
+        </select>
+        <input id="voiceLangCustom" type="text" placeholder="e.g. nl-NL" style="display:none;" />
+      </div>
+    </label>
+    <div class="row-inline">
+      <button type="button" onclick="listDeviceLanguages()">Device languages</button>
+      <button type="button" onclick="saveSettings()">Save settings</button>
+      <button type="button" onclick="openAboutModal()">About</button>
+    </div>
+  </div>
+
+  <div id="messages"></div>
+
+  <div id="previewBar">
+    <img id="previewImg" alt="Image preview" />
+    <span id="previewName"></span>
+    <button type="button" title="Remove image" aria-label="Remove image" onclick="clearImage()">×</button>
+  </div>
+
+  <footer>
+    <input id="imageInput" type="file" accept="image/*" style="display:none" onchange="handleImageSelect(event)" />
+    <button class="icon-btn" type="button" title="Attach image" aria-label="Attach image" onclick="document.getElementById('imageInput').click()">🖼</button>
+    <button id="micBtn" class="icon-btn" type="button" title="Voice input" aria-label="Voice input" onclick="startVoiceInput()">🎙</button>
+    <input id="prompt" type="text" placeholder="Type or speak..." />
+    <button id="sendBtn" class="icon-btn" type="button" title="Send" aria-label="Send" onclick="sendMessage()">➤</button>
+  </footer>
+
+  <script>
+    const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+    const DEFAULT_MODEL = "gemini-2.5-flash-lite";
+    const DEFAULT_LANG = "pt-PT";
+    const MAX_MESSAGES = 20;
+    const CHATS_STORAGE_KEY = "mai_chats_v1";
+    const ACTIVE_CHAT_KEY = "mai_active_chat_v1";
+
+    let chats = [];
+    let activeChatId = null;
+    let selectedImage = null;
+
+    let activeSpeakBtn = null;
+    let activeSpeechToken = 0;
+
+    function openAboutModal() {
+      document.getElementById("aboutBackdrop").classList.add("open");
+    }
+
+    function closeAboutModal() {
+      document.getElementById("aboutBackdrop").classList.remove("open");
+    }
+
+    function openExternalLink(event, url) {
+      if (event) event.preventDefault();
+      const targetUrl = url || "https://github.com/fcalheiros/maichat";
+      const opened = window.open(targetUrl, "_blank", "noopener,noreferrer");
+      if (!opened) {
+        alert("GitHub: " + targetUrl);
+      }
+    }
+
+    function formatInlineRichText(container, line) {
+      const tokenRegex = /(\*\*[^*]+\*\*|\*[^*\n]+\*|_[^_\n]+_|`[^`\n]+`)/g;
+      let lastIndex = 0;
+      let match;
+
+      while ((match = tokenRegex.exec(line)) !== null) {
+        if (match.index > lastIndex) {
+          container.appendChild(document.createTextNode(line.slice(lastIndex, match.index)));
+        }
+        const token = match[0];
+        if (token.startsWith("**") && token.endsWith("**")) {
+          const el = document.createElement("strong");
+          el.textContent = token.slice(2, -2);
+          container.appendChild(el);
+        } else if ((token.startsWith("*") && token.endsWith("*")) || (token.startsWith("_") && token.endsWith("_"))) {
+          const el = document.createElement("em");
+          el.textContent = token.slice(1, -1);
+          container.appendChild(el);
+        } else if (token.startsWith("`") && token.endsWith("`")) {
+          const el = document.createElement("code");
+          el.textContent = token.slice(1, -1);
+          container.appendChild(el);
+        }
+        lastIndex = tokenRegex.lastIndex;
+      }
+
+      if (lastIndex < line.length) {
+        container.appendChild(document.createTextNode(line.slice(lastIndex)));
+      }
+    }
+
+    function appendFormattedText(targetEl, rawText) {
+      const parts = String(rawText || "").split("```");
+      parts.forEach((segment, idx) => {
+        if (idx % 2 === 1) {
+          const codeBlock = segment.replace(/^[a-zA-Z0-9_-]+\n/, "").replace(/^\n|\n$/g, "");
+          const pre = document.createElement("pre");
+          const code = document.createElement("code");
+          code.textContent = codeBlock;
+          pre.appendChild(code);
+          targetEl.appendChild(pre);
+          return;
+        }
+
+        const lines = segment.split("\n");
+        lines.forEach((line, lineIdx) => {
+          const normalizedLine = line.replace(/^\s{0,3}#{1,6}\s+/, "");
+          const textDiv = document.createElement("div");
+          if (lineIdx > 0) textDiv.style.marginTop = "2px";
+          formatInlineRichText(textDiv, normalizedLine);
+          targetEl.appendChild(textDiv);
+        });
+      });
+    }
+
+    function stripRichTextForSpeech(rawText) {
+      return String(rawText || "")
+        .replace(/```[a-zA-Z0-9_-]*\n?/g, " ")
+        .replace(/`+/g, "")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/\*([^*\n]+)\*/g, "$1")
+        .replace(/_([^_\n]+)_/g, "$1")
+        .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+        .replace(/^\s*[-*+]\s+/gm, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function setSpeakButtonState(btn, speaking) {
+      if (!btn) return;
+      btn.textContent = speaking ? "⏹" : "🔊";
+      btn.title = speaking ? "Stop" : "Listen";
+      btn.setAttribute("aria-label", speaking ? "Stop" : "Listen");
+      btn.classList.toggle("speaking", Boolean(speaking));
+    }
+
+    function resetSpeechUi() {
+      activeSpeechToken += 1;
+      if (activeSpeakBtn) {
+        setSpeakButtonState(activeSpeakBtn, false);
+        activeSpeakBtn = null;
+      }
+    }
+
+    async function stopSpeaking() {
+      resetSpeechUi();
+      const tts = window.Capacitor?.Plugins?.TextToSpeech;
+      if (tts && typeof tts.stop === "function") {
+        await tts.stop().catch(() => {});
+      }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    function openHistoryDrawer() {
+      document.getElementById("historyDrawer").classList.add("open");
+      document.getElementById("drawerBackdrop").classList.add("open");
+    }
+
+    function closeHistoryDrawer() {
+      document.getElementById("historyDrawer").classList.remove("open");
+      document.getElementById("drawerBackdrop").classList.remove("open");
+    }
+
+    function toggleHistoryDrawer() {
+      const isOpen = document.getElementById("historyDrawer").classList.contains("open");
+      if (isOpen) closeHistoryDrawer();
+      else openHistoryDrawer();
+    }
+
+    function makeChatId() {
+      return "chat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+    }
+
+    function createChatObject(title = "New chat", model = DEFAULT_MODEL) {
+      return {
+        id: makeChatId(),
+        title,
+        titledFromReply: false,
+        model,
+        updatedAt: Date.now(),
+        contents: []
+      };
+    }
+
+    function summarizeReplyTitle(replyText) {
+      const cleaned = (replyText || "")
+        .replace(/[#*_`>~-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleaned) return "New chat";
+      const words = cleaned.split(" ").slice(0, 5).join(" ");
+      return words.length > 28 ? words.slice(0, 27).trimEnd() + "…" : words;
+    }
+
+    function saveChatsStore() {
+      try {
+        localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(chats));
+        if (activeChatId) localStorage.setItem(ACTIVE_CHAT_KEY, activeChatId);
+      } catch (err) {
+        alert("Warning: chat history is too large for local storage (" + err.message + ").");
+      }
+    }
+
+    function loadChatsStore() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(CHATS_STORAGE_KEY) || "[]");
+        if (Array.isArray(raw) && raw.length > 0) {
+          chats = raw.map(c => ({
+            id: c.id || makeChatId(),
+            title: c.title || "New chat",
+            titledFromReply: Boolean(c.titledFromReply),
+            model: c.model || DEFAULT_MODEL,
+            updatedAt: c.updatedAt || Date.now(),
+            contents: Array.isArray(c.contents) ? c.contents : []
+          }));
+        }
+      } catch (_) {
+        chats = [];
+      }
+      if (!chats.length) {
+        chats = [createChatObject("New chat", localStorage.getItem("mai_model") || DEFAULT_MODEL)];
+      }
+      const savedActive = localStorage.getItem(ACTIVE_CHAT_KEY);
+      activeChatId = chats.some(c => c.id === savedActive) ? savedActive : chats[0].id;
+      saveChatsStore();
+    }
+
+    function getCurrentChat() {
+      return chats.find(c => c.id === activeChatId) || chats[0];
+    }
+
+    function renderChatHistoryList() {
+      const list = document.getElementById("chatHistoryList");
+      const sorted = [...chats].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      list.innerHTML = "";
+
+      for (const c of sorted) {
+        const row = document.createElement("div");
+        row.className = "chat-row" + (c.id === activeChatId ? " active" : "");
+
+        const selectBtn = document.createElement("button");
+        selectBtn.type = "button";
+        selectBtn.className = "chat-select-btn";
+        selectBtn.textContent = c.title || "New chat";
+        selectBtn.title = c.title || "New chat";
+        selectBtn.onclick = () => {
+          switchChat(c.id);
+          closeHistoryDrawer();
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "chat-del-btn";
+        delBtn.textContent = "×";
+        delBtn.title = "Delete chat";
+        delBtn.setAttribute("aria-label", "Delete chat");
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          deleteChatById(c.id);
+        };
+
+        row.appendChild(selectBtn);
+        row.appendChild(delBtn);
+        list.appendChild(row);
+      }
+    }
+
+    function renderMessagesForCurrentChat() {
+      stopSpeaking();
+      const box = document.getElementById("messages");
+      box.innerHTML = "";
+      const chat = getCurrentChat();
+      for (const turn of (chat.contents || [])) {
+        const role = turn.role === "user" ? "user" : "model";
+        let text = "";
+        let imgUrl = null;
+        for (const part of (turn.parts || [])) {
+          if (part.text) text += (text ? "\n" : "") + part.text;
+          if (part.inlineData?.data && part.inlineData?.mimeType) {
+            imgUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+          }
+        }
+        appendMessageElement(role, text, imgUrl, false);
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function switchChat(chatId) {
+      if (!chatId || !chats.some(c => c.id === chatId)) return;
+      activeChatId = chatId;
+      saveChatsStore();
+      const chat = getCurrentChat();
+      if (chat.model) {
+        localStorage.setItem("mai_model", chat.model);
+        applyModelToUi(chat.model);
+      }
+      renderChatHistoryList();
+      renderMessagesForCurrentChat();
+    }
+
+    function createNewChat() {
+      stopSpeaking();
+      const currentModel = getActiveModel();
+      const newChat = createChatObject("New chat", currentModel);
+      chats.unshift(newChat);
+      activeChatId = newChat.id;
+      saveChatsStore();
+      renderChatHistoryList();
+      renderMessagesForCurrentChat();
+      closeHistoryDrawer();
+    }
+
+    function deleteChatById(chatId) {
+      if (chatId === activeChatId) {
+        stopSpeaking();
+      }
+      if (chats.length <= 1) {
+        const only = chats[0];
+        only.contents = [];
+        only.title = "New chat";
+        only.titledFromReply = false;
+        only.updatedAt = Date.now();
+        activeChatId = only.id;
+        saveChatsStore();
+        renderChatHistoryList();
+        renderMessagesForCurrentChat();
+        return;
+      }
+      chats = chats.filter(c => c.id !== chatId);
+      if (activeChatId === chatId) {
+        activeChatId = chats[0].id;
+        const nextChat = getCurrentChat();
+        if (nextChat?.model) {
+          localStorage.setItem("mai_model", nextChat.model);
+          applyModelToUi(nextChat.model);
+        }
+        renderMessagesForCurrentChat();
+      }
+      saveChatsStore();
+      renderChatHistoryList();
+    }
+
+    function getConfiguredLang() { return (localStorage.getItem("mai_voice_lang") || DEFAULT_LANG).trim(); }
+    function getActiveModel() {
+      const sel = document.getElementById("modelSelect");
+      const custom = document.getElementById("modelCustom");
+      if (sel.value === "custom") return (custom.value || localStorage.getItem("mai_model") || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+      return (sel.value || DEFAULT_MODEL).trim();
+    }
+    function persistActiveModel() {
+      const active = getActiveModel();
+      localStorage.setItem("mai_model", active);
+      const chat = getCurrentChat();
+      if (chat) {
+        chat.model = active;
+        saveChatsStore();
+      }
+      return active;
+    }
+    function handleModelSelectChange() {
+      const sel = document.getElementById("modelSelect");
+      const custom = document.getElementById("modelCustom");
+      custom.style.display = sel.value === "custom" ? "block" : "none";
+      if (sel.value === "custom" && !custom.value.trim()) {
+        custom.value = localStorage.getItem("mai_model") || "";
+      }
+      persistActiveModel();
+    }
+    function syncCustomLangInput() { const sel = document.getElementById("voiceLangSelect"), custom = document.getElementById("voiceLangCustom"); custom.style.display = sel.value === "custom" ? "block" : "none"; }
+
+    function applyModelToUi(targetModel) {
+      const modelSel = document.getElementById("modelSelect");
+      const modelCustom = document.getElementById("modelCustom");
+      const target = (targetModel || DEFAULT_MODEL).trim();
+      const modelExists = Array.from(modelSel.options).some(opt => opt.value === target && opt.value !== "custom");
+      if (modelExists) {
+        modelSel.value = target;
+        modelCustom.value = "";
+        modelCustom.style.display = "none";
+      } else {
+        modelSel.value = "custom";
+        modelCustom.value = target;
+        modelCustom.style.display = "block";
+      }
+    }
+
+    function populateModelSelect(modelNames, preferredModel) {
+      const sel = document.getElementById("modelSelect");
+      const unique = Array.from(new Set((modelNames || []).map(m => m.replace(/^models\//, "").trim()).filter(Boolean)));
+      const target = (preferredModel || localStorage.getItem("mai_model") || DEFAULT_MODEL).trim();
+
+      sel.innerHTML = "";
+      for (const name of unique) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      }
+      const customOpt = document.createElement("option");
+      customOpt.value = "custom";
+      customOpt.textContent = "Custom model...";
+      sel.appendChild(customOpt);
+
+      applyModelToUi(target);
+      localStorage.setItem("mai_models_cache", JSON.stringify(unique));
+      persistActiveModel();
+    }
+
+    function buildModelsListUrl(baseUrl, apiKey) {
+      let cleanUrl = (baseUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+      if (cleanUrl.includes(":generateContent")) {
+        cleanUrl = cleanUrl.replace(/\/[^/]+:generateContent.*$/, "");
+      }
+      if (!/\/models$/i.test(cleanUrl)) {
+        cleanUrl = `${cleanUrl}/models`;
+      }
+      const sep = cleanUrl.includes("?") ? "&" : "?";
+      return `${cleanUrl}${sep}key=${encodeURIComponent(apiKey.trim())}`;
+    }
+
+    async function fetchModels(notifyUser = false) {
+      const baseUrl = document.getElementById("baseUrl").value || DEFAULT_BASE_URL;
+      const apiKey = document.getElementById("apiKey").value.trim();
+      if (!apiKey) {
+        if (notifyUser) alert("Set your API Key in Settings to list models.");
+        return;
+      }
+      const btn = document.getElementById("refreshModelsBtn");
+      if (btn) btn.disabled = true;
+      try {
+        const listUrl = buildModelsListUrl(baseUrl, apiKey);
+        const res = await fetch(listUrl);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        const models = (data?.models || [])
+          .filter(m => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes("generateContent"))
+          .map(m => m.name);
+        if (!models.length) throw new Error("No models supporting generateContent returned.");
+        populateModelSelect(models, getActiveModel());
+        if (notifyUser) appendMessageElement("model", `Model list updated (${models.length} models).`, null, false);
+      } catch (err) {
+        if (notifyUser) alert("Failed to fetch models: " + (err.message || err));
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function loadSettings() {
+      document.getElementById("baseUrl").value = localStorage.getItem("mai_base_url") || DEFAULT_BASE_URL;
+      document.getElementById("apiKey").value = localStorage.getItem("mai_api_key") || "";
+
+      loadChatsStore();
+      const chat = getCurrentChat();
+      const savedModel = (chat?.model || localStorage.getItem("mai_model") || DEFAULT_MODEL).trim();
+
+      let cached = [];
+      try { cached = JSON.parse(localStorage.getItem("mai_models_cache") || "[]"); } catch (_) {}
+      populateModelSelect(cached.length ? cached : [savedModel, DEFAULT_MODEL], savedModel);
+
+      const savedLang = getConfiguredLang(), sel = document.getElementById("voiceLangSelect"), custom = document.getElementById("voiceLangCustom");
+      const exists = Array.from(sel.options).some(opt => opt.value === savedLang && opt.value !== "custom");
+      if (exists) { sel.value = savedLang; custom.value = ""; } else { sel.value = "custom"; custom.value = savedLang; }
+      syncCustomLangInput();
+
+      renderChatHistoryList();
+      renderMessagesForCurrentChat();
+
+      if (document.getElementById("apiKey").value.trim()) {
+        fetchModels(false);
+      }
+    }
+
+    async function saveSettings() {
+      const sel = document.getElementById("voiceLangSelect"), custom = document.getElementById("voiceLangCustom");
+      const langValue = sel.value === "custom" ? (custom.value.trim() || DEFAULT_LANG) : sel.value;
+      localStorage.setItem("mai_base_url", document.getElementById("baseUrl").value.trim());
+      localStorage.setItem("mai_api_key", document.getElementById("apiKey").value.trim());
+      localStorage.setItem("mai_voice_lang", langValue);
+      persistActiveModel();
+      toggleSettings();
+      await fetchModels(false);
+      appendMessageElement("model", `Settings saved (Model: ${getActiveModel()} | Language: ${langValue}).`, null, false);
+    }
+
+    function toggleSettings() { document.getElementById("settingsPanel").classList.toggle("open"); }
+
+    function buildApiUrl(baseUrl, model, apiKey) {
+      let cleanUrl = (baseUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+      const cleanModel = (model || DEFAULT_MODEL).trim(), cleanKey = apiKey.trim();
+      if (!cleanUrl.includes(":generateContent")) cleanUrl = `${cleanUrl}/${encodeURIComponent(cleanModel)}:generateContent`;
+      return `${cleanUrl}${cleanUrl.includes("?") ? "&" : "?"}key=${encodeURIComponent(cleanKey)}`;
+    }
+
+    function handleImageSelect(event) {
+      const file = event.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result, base64 = dataUrl.split(",")[1];
+        selectedImage = { mimeType: file.type || "image/jpeg", base64, dataUrl, name: file.name };
+        document.getElementById("previewImg").src = dataUrl;
+        document.getElementById("previewName").textContent = file.name;
+        document.getElementById("previewBar").classList.add("active");
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearImage() { selectedImage = null; document.getElementById("imageInput").value = ""; document.getElementById("previewBar").classList.remove("active"); }
+
+    async function listDeviceLanguages() {
+      try {
+        const tts = window.Capacitor?.Plugins?.TextToSpeech;
+        if (!tts || !tts.getSupportedLanguages) return alert("Native language list unavailable in this environment.");
+        const res = await tts.getSupportedLanguages(), langs = res?.languages || [];
+        alert(langs.length ? "Supported device languages:\n\n" + langs.sort().join(", ") : "No languages reported by device TTS engine.");
+      } catch (err) { alert("Error listing languages: " + (err.message || err)); }
+    }
+
+    async function toggleSpeak(text, btn) {
+      const cleanText = stripRichTextForSpeech(text);
+      if (!cleanText) return;
+
+      if (activeSpeakBtn === btn) {
+        await stopSpeaking();
+        return;
+      }
+
+      await stopSpeaking();
+
+      const token = activeSpeechToken;
+      activeSpeakBtn = btn;
+      setSpeakButtonState(btn, true);
+
+      const chosenLang = getConfiguredLang();
+      const baseLang = chosenLang.split("-")[0];
+
+      try {
+        const tts = window.Capacitor?.Plugins?.TextToSpeech;
+        if (tts) {
+          try {
+            await tts.speak({ text: cleanText, lang: chosenLang, rate: 1.0, pitch: 1.0, volume: 1.0 });
+          } catch (firstErr) {
+            if (token !== activeSpeechToken) return;
+            if (baseLang && baseLang !== chosenLang) {
+              await tts.speak({ text: cleanText, lang: baseLang, rate: 1.0, pitch: 1.0, volume: 1.0 });
+            } else {
+              throw firstErr;
+            }
+          }
+          if (token === activeSpeechToken) resetSpeechUi();
+          return;
+        }
+      } catch (err) {
+        if (token === activeSpeechToken) {
+          resetSpeechUi();
+          alert("Native TTS error: " + (err.message || err));
+        }
+        return;
+      }
+
+      if (!("speechSynthesis" in window)) {
+        if (token === activeSpeechToken) resetSpeechUi();
+        return alert("Speech synthesis not supported.");
+      }
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = chosenLang;
+      utterance.onend = () => {
+        if (token === activeSpeechToken) resetSpeechUi();
+      };
+      utterance.onerror = () => {
+        if (token === activeSpeechToken) resetSpeechUi();
+      };
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function startVoiceInput() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) return alert("Speech recognition not available in this WebView.");
+      const recognition = new SpeechRecognition(); recognition.lang = getConfiguredLang(); recognition.interimResults = false;
+      const micBtn = document.getElementById("micBtn"); micBtn.textContent = "…";
+      recognition.onresult = (e) => { const t = e.results[0][0].transcript, el = document.getElementById("prompt"); el.value = el.value ? `${el.value} ${t}` : t; };
+      recognition.onerror = (e) => alert("Microphone error: " + e.error);
+      recognition.onend = () => { micBtn.textContent = "🎙"; };
+      recognition.start();
+    }
+
+    function appendMessageElement(role, text, imageDataUrl = null, autoScroll = true) {
+      const div = document.createElement("div"); div.className = `msg ${role}`;
+      if (text) {
+        const p = document.createElement("div");
+        appendFormattedText(p, text);
+        div.appendChild(p);
+      }
+      if (imageDataUrl) { const img = document.createElement("img"); img.src = imageDataUrl; div.appendChild(img); }
+      if (role === "model" && text) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "speak-btn";
+        btn.textContent = "🔊";
+        btn.title = "Listen";
+        btn.setAttribute("aria-label", "Listen");
+        btn.onclick = () => toggleSpeak(text, btn);
+        div.appendChild(btn);
+      }
+      const box = document.getElementById("messages"); box.appendChild(div);
+      if (autoScroll) box.scrollTop = box.scrollHeight;
+    }
+
+    function trimChatContents(chat) {
+      if (chat.contents.length > MAX_MESSAGES) {
+        chat.contents.splice(0, chat.contents.length - MAX_MESSAGES);
+      }
+    }
+
+    async function sendMessage() {
+      const baseUrl = document.getElementById("baseUrl").value;
+      const model = persistActiveModel();
+      const apiKey = document.getElementById("apiKey").value;
+      const promptEl = document.getElementById("prompt");
+      const text = promptEl.value.trim();
+
+      if (!apiKey.trim()) return alert("Set your API Key in Settings first.");
+      if (!text && !selectedImage) return;
+
+      const chat = getCurrentChat();
+      const parts = [];
+      if (text) parts.push({ text });
+      if (selectedImage) parts.push({ inlineData: { mimeType: selectedImage.mimeType, data: selectedImage.base64 } });
+
+      const imgForBubble = selectedImage ? selectedImage.dataUrl : null;
+      promptEl.value = "";
+      clearImage();
+
+      chat.model = model;
+      chat.updatedAt = Date.now();
+
+      appendMessageElement("user", text || "(Image sent)", imgForBubble, true);
+      chat.contents.push({ role: "user", parts });
+      trimChatContents(chat);
+      saveChatsStore();
+      renderChatHistoryList();
+
+      try {
+        const res = await fetch(buildApiUrl(baseUrl, model, apiKey), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: chat.contents })
+        });
+        const data = await res.json();
+        const reply = data?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || data?.error?.message || "No response.";
+        appendMessageElement("model", reply, null, true);
+        if (data?.candidates?.[0]?.content?.parts) {
+          chat.contents.push({ role: "model", parts: [{ text: reply }] });
+          trimChatContents(chat);
+          if (!chat.titledFromReply) {
+            chat.title = summarizeReplyTitle(reply);
+            chat.titledFromReply = true;
+          }
+        }
+        chat.updatedAt = Date.now();
+        saveChatsStore();
+        renderChatHistoryList();
+      } catch (err) {
+        appendMessageElement("model", "Network error: " + err.message, null, true);
+      }
+    }
+
+    document.getElementById("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage(); });
+    loadSettings();
+  </script>
+</body>
+</html>

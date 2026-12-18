@@ -1,0 +1,8 @@
+{
+  "appId": "com.exemplo.maichat",
+  "appName": "Mai Chat",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
