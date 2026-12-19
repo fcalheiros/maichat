@@ -20,10 +20,44 @@
     input, select, button { padding: 10px; border-radius: 8px; border: 1px solid #333; background: #242424; color: #fff; font-size: 15px; }
     header button { padding: 6px 10px; font-size: 13px; border-radius: 6px; }
     button { cursor: pointer; flex-shrink: 0; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; }
     header .icon-btn { min-width: 32px; padding: 6px 8px; font-size: 14px; line-height: 1; }
     .row-inline { display: flex; gap: 6px; align-items: center; }
     .row-inline select, .row-inline input { flex: 1; min-width: 0; }
+
+    /* Toast notification */
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(74px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(10px);
+      background: rgba(30, 30, 30, 0.96);
+      color: #f3f4f6;
+      border: 1px solid #444;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      line-height: 1.25;
+      max-width: min(90vw, 440px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      z-index: 60;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    #toast.open {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    #toast.error {
+      border-color: #991b1b;
+      background: rgba(69, 10, 10, 0.96);
+      color: #fecaca;
+    }
 
     /* About modal */
     #aboutBackdrop {
@@ -151,6 +185,7 @@
     .msg pre code { background: transparent; padding: 0; }
     .user { align-self: flex-end; background: #2563eb; }
     .model { align-self: flex-start; background: #2a2a2a; }
+    .thinking { color: #cbd5e1; font-variant-numeric: tabular-nums; min-width: 48px; }
     .msg img { max-width: min(240px, 65vw); max-height: 32dvh; object-fit: cover; border-radius: 8px; display: block; margin-top: 6px; }
     .speak-btn { margin-top: 6px; padding: 4px 10px; font-size: 14px; line-height: 1.2; background: #383838; }
     .speak-btn.speaking { background: #991b1b; border-color: #ef4444; color: #fff; }
@@ -159,6 +194,7 @@
     #previewImg { height: 40px; border-radius: 4px; }
     footer { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 10px; background: #1e1e1e; display: flex; gap: 6px; border-top: 1px solid #2d2d2d; flex-shrink: 0; }
     #prompt { flex: 1; min-width: 0; }
+    #micBtn.recording, #sendBtn.streaming { background: #991b1b; border-color: #ef4444; color: #fff; }
     @media (min-aspect-ratio: 3/4), (min-width: 500px) { .msg { max-width: 72%; } #settingsPanel { max-width: 760px; width: 100%; margin: 0 auto; } }
     @media (max-height: 480px) { header { padding: 6px 10px; } footer { padding: 6px 8px; } input, select, button { padding: 7px 9px; font-size: 14px; } .msg { padding: 8px 11px; } }
   </style>
@@ -180,6 +216,8 @@
       <button class="icon-btn" type="button" title="Settings" aria-label="Settings" onclick="toggleSettings()">⚙</button>
     </div>
   </header>
+
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <div id="drawerBackdrop" onclick="closeHistoryDrawer()"></div>
   <aside id="historyDrawer" aria-label="Chat history">
@@ -241,10 +279,10 @@
 
   <footer>
     <input id="imageInput" type="file" accept="image/*" style="display:none" onchange="handleImageSelect(event)" />
-    <button class="icon-btn" type="button" title="Attach image" aria-label="Attach image" onclick="document.getElementById('imageInput').click()">🖼</button>
-    <button id="micBtn" class="icon-btn" type="button" title="Voice input" aria-label="Voice input" onclick="startVoiceInput()">🎙</button>
+    <button id="attachBtn" class="icon-btn" type="button" title="Attach image" aria-label="Attach image" onclick="document.getElementById('imageInput').click()">🖼</button>
+    <button id="micBtn" class="icon-btn" type="button" title="Voice input" aria-label="Voice input" onclick="toggleVoiceInput()">🎙</button>
     <input id="prompt" type="text" placeholder="Type or speak..." />
-    <button id="sendBtn" class="icon-btn" type="button" title="Send" aria-label="Send" onclick="sendMessage()">➤</button>
+    <button id="sendBtn" class="icon-btn" type="button" title="Send" aria-label="Send" onclick="handleSendOrStop()">➤</button>
   </footer>
 
   <script>
@@ -262,6 +300,29 @@
     let activeSpeakBtn = null;
     let activeSpeechToken = 0;
 
+    let activeAbortController = null;
+    let isSending = false;
+    let thinkingTimer = null;
+    let thinkingElement = null;
+
+    let activeRecognition = null;
+    let isListening = false;
+    let micStoppingByUser = false;
+
+    let toastTimer = null;
+
+    function showToast(message, isError = false, durationMs = 2600) {
+      const el = document.getElementById("toast");
+      if (!el) return;
+      el.textContent = String(message || "");
+      el.classList.toggle("error", Boolean(isError));
+      el.classList.add("open");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove("open");
+      }, durationMs);
+    }
+
     function openAboutModal() {
       document.getElementById("aboutBackdrop").classList.add("open");
     }
@@ -275,7 +336,7 @@
       const targetUrl = url || "https://github.com/fcalheiros/maichat";
       const opened = window.open(targetUrl, "_blank", "noopener,noreferrer");
       if (!opened) {
-        alert("GitHub: " + targetUrl);
+        showToast("GitHub: " + targetUrl, false, 4000);
       }
     }
 
@@ -420,7 +481,7 @@
         localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(chats));
         if (activeChatId) localStorage.setItem(ACTIVE_CHAT_KEY, activeChatId);
       } catch (err) {
-        alert("Warning: chat history is too large for local storage (" + err.message + ").");
+        showToast("Storage limit reached: " + err.message, true, 3500);
       }
     }
 
@@ -490,6 +551,7 @@
 
     function renderMessagesForCurrentChat() {
       stopSpeaking();
+      removeThinkingIndicator();
       const box = document.getElementById("messages");
       box.innerHTML = "";
       const chat = getCurrentChat();
@@ -510,6 +572,7 @@
 
     function switchChat(chatId) {
       if (!chatId || !chats.some(c => c.id === chatId)) return;
+      if (isSending) stopSending();
       activeChatId = chatId;
       saveChatsStore();
       const chat = getCurrentChat();
@@ -522,6 +585,7 @@
     }
 
     function createNewChat() {
+      if (isSending) stopSending();
       stopSpeaking();
       const currentModel = getActiveModel();
       const newChat = createChatObject("New chat", currentModel);
@@ -535,6 +599,7 @@
 
     function deleteChatById(chatId) {
       if (chatId === activeChatId) {
+        if (isSending) stopSending();
         stopSpeaking();
       }
       if (chats.length <= 1) {
@@ -645,7 +710,7 @@
       const baseUrl = document.getElementById("baseUrl").value || DEFAULT_BASE_URL;
       const apiKey = document.getElementById("apiKey").value.trim();
       if (!apiKey) {
-        if (notifyUser) alert("Set your API Key in Settings to list models.");
+        if (notifyUser) showToast("Set your API Key in Settings first.", true);
         return;
       }
       const btn = document.getElementById("refreshModelsBtn");
@@ -660,9 +725,9 @@
           .map(m => m.name);
         if (!models.length) throw new Error("No models supporting generateContent returned.");
         populateModelSelect(models, getActiveModel());
-        if (notifyUser) appendMessageElement("model", `Model list updated (${models.length} models).`, null, false);
+        if (notifyUser) showToast(`Model list updated (${models.length} models).`);
       } catch (err) {
-        if (notifyUser) alert("Failed to fetch models: " + (err.message || err));
+        if (notifyUser) showToast("Failed to fetch models: " + (err.message || err), true, 3500);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -702,7 +767,7 @@
       persistActiveModel();
       toggleSettings();
       await fetchModels(false);
-      appendMessageElement("model", `Settings saved (Model: ${getActiveModel()} | Language: ${langValue}).`, null, false);
+      showToast(`Settings saved (${getActiveModel()} · ${langValue})`);
     }
 
     function toggleSettings() { document.getElementById("settingsPanel").classList.toggle("open"); }
@@ -732,10 +797,10 @@
     async function listDeviceLanguages() {
       try {
         const tts = window.Capacitor?.Plugins?.TextToSpeech;
-        if (!tts || !tts.getSupportedLanguages) return alert("Native language list unavailable in this environment.");
+        if (!tts || !tts.getSupportedLanguages) return showToast("Native language list unavailable.", true);
         const res = await tts.getSupportedLanguages(), langs = res?.languages || [];
         alert(langs.length ? "Supported device languages:\n\n" + langs.sort().join(", ") : "No languages reported by device TTS engine.");
-      } catch (err) { alert("Error listing languages: " + (err.message || err)); }
+      } catch (err) { showToast("Error listing languages: " + (err.message || err), true, 3500); }
     }
 
     async function toggleSpeak(text, btn) {
@@ -775,14 +840,14 @@
       } catch (err) {
         if (token === activeSpeechToken) {
           resetSpeechUi();
-          alert("Native TTS error: " + (err.message || err));
+          showToast("Native TTS error: " + (err.message || err), true, 3500);
         }
         return;
       }
 
       if (!("speechSynthesis" in window)) {
         if (token === activeSpeechToken) resetSpeechUi();
-        return alert("Speech synthesis not supported.");
+        return showToast("Speech synthesis not supported.", true);
       }
 
       const utterance = new SpeechSynthesisUtterance(cleanText);
@@ -796,15 +861,149 @@
       window.speechSynthesis.speak(utterance);
     }
 
-    function startVoiceInput() {
+    function setMicButtonState(listening) {
+      const micBtn = document.getElementById("micBtn");
+      if (!micBtn) return;
+      micBtn.textContent = listening ? "⏹" : "🎙";
+      micBtn.title = listening ? "Stop voice input" : "Voice input";
+      micBtn.setAttribute("aria-label", listening ? "Stop voice input" : "Voice input");
+      micBtn.classList.toggle("recording", Boolean(listening));
+    }
+
+    function stopVoiceInput() {
+      if (!activeRecognition && !isListening) return;
+      micStoppingByUser = true;
+      const rec = activeRecognition;
+      activeRecognition = null;
+      isListening = false;
+      setMicButtonState(false);
+      if (rec) {
+        try { rec.stop(); } catch (_) {
+          try { rec.abort(); } catch (_) {}
+        }
+      }
+    }
+
+    function toggleVoiceInput() {
+      if (isListening || activeRecognition) {
+        stopVoiceInput();
+        return;
+      }
+
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognition) return alert("Speech recognition not available in this WebView.");
-      const recognition = new SpeechRecognition(); recognition.lang = getConfiguredLang(); recognition.interimResults = false;
-      const micBtn = document.getElementById("micBtn"); micBtn.textContent = "…";
-      recognition.onresult = (e) => { const t = e.results[0][0].transcript, el = document.getElementById("prompt"); el.value = el.value ? `${el.value} ${t}` : t; };
-      recognition.onerror = (e) => alert("Microphone error: " + e.error);
-      recognition.onend = () => { micBtn.textContent = "🎙"; };
-      recognition.start();
+      if (!SpeechRecognition) return showToast("Speech recognition not available in this WebView.", true);
+
+      const recognition = new SpeechRecognition();
+      recognition.lang = getConfiguredLang();
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      activeRecognition = recognition;
+      isListening = true;
+      micStoppingByUser = false;
+      setMicButtonState(true);
+
+      recognition.onresult = (e) => {
+        const transcript = e?.results?.[0]?.[0]?.transcript || "";
+        if (!transcript) return;
+        const el = document.getElementById("prompt");
+        el.value = el.value ? `${el.value} ${transcript}` : transcript;
+        el.focus();
+      };
+
+      recognition.onerror = (e) => {
+        const errCode = e?.error || "unknown";
+        if (micStoppingByUser && (errCode === "aborted" || errCode === "no-speech")) {
+          return;
+        }
+        showToast("Microphone error: " + errCode, true, 3000);
+      };
+
+      recognition.onend = () => {
+        if (activeRecognition === recognition) {
+          activeRecognition = null;
+        }
+        isListening = false;
+        micStoppingByUser = false;
+        setMicButtonState(false);
+      };
+
+      try {
+        recognition.start();
+      } catch (err) {
+        activeRecognition = null;
+        isListening = false;
+        micStoppingByUser = false;
+        setMicButtonState(false);
+        showToast("Failed to start microphone: " + (err.message || err), true, 3000);
+      }
+    }
+
+    function setSendingUiState(sending) {
+      isSending = sending;
+      const sendBtn = document.getElementById("sendBtn");
+      const promptEl = document.getElementById("prompt");
+      const attachBtn = document.getElementById("attachBtn");
+      const micBtn = document.getElementById("micBtn");
+
+      if (sendBtn) {
+        sendBtn.textContent = sending ? "⏹" : "➤";
+        sendBtn.title = sending ? "Stop generation" : "Send";
+        sendBtn.setAttribute("aria-label", sending ? "Stop generation" : "Send");
+        sendBtn.classList.toggle("streaming", sending);
+      }
+      if (promptEl) promptEl.disabled = sending;
+      if (attachBtn) attachBtn.disabled = sending;
+      if (micBtn && sending) stopVoiceInput();
+      if (micBtn) micBtn.disabled = sending;
+    }
+
+    function showThinkingIndicator() {
+      removeThinkingIndicator();
+      const box = document.getElementById("messages");
+      const div = document.createElement("div");
+      div.className = "msg model thinking";
+      div.textContent = ".";
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      thinkingElement = div;
+
+      const frames = [".", "..", "..."];
+      let idx = 0;
+      thinkingTimer = setInterval(() => {
+        idx = (idx + 1) % frames.length;
+        if (thinkingElement) thinkingElement.textContent = frames[idx];
+      }, 380);
+    }
+
+    function removeThinkingIndicator() {
+      if (thinkingTimer) {
+        clearInterval(thinkingTimer);
+        thinkingTimer = null;
+      }
+      if (thinkingElement && thinkingElement.parentNode) {
+        thinkingElement.parentNode.removeChild(thinkingElement);
+      }
+      thinkingElement = null;
+    }
+
+    function stopSending() {
+      if (!isSending) return;
+      if (activeAbortController) {
+        try { activeAbortController.abort(); } catch (_) {}
+      }
+      activeAbortController = null;
+      removeThinkingIndicator();
+      setSendingUiState(false);
+      showToast("Generation stopped.");
+    }
+
+    function handleSendOrStop() {
+      if (isSending) {
+        stopSending();
+      } else {
+        sendMessage();
+      }
     }
 
     function appendMessageElement(role, text, imageDataUrl = null, autoScroll = true) {
@@ -836,13 +1035,15 @@
     }
 
     async function sendMessage() {
+      if (isSending) return;
+
       const baseUrl = document.getElementById("baseUrl").value;
       const model = persistActiveModel();
       const apiKey = document.getElementById("apiKey").value;
       const promptEl = document.getElementById("prompt");
       const text = promptEl.value.trim();
 
-      if (!apiKey.trim()) return alert("Set your API Key in Settings first.");
+      if (!apiKey.trim()) return showToast("Set your API Key in Settings first.", true);
       if (!text && !selectedImage) return;
 
       const chat = getCurrentChat();
@@ -863,13 +1064,22 @@
       saveChatsStore();
       renderChatHistoryList();
 
+      const controller = new AbortController();
+      activeAbortController = controller;
+      setSendingUiState(true);
+      showThinkingIndicator();
+
       try {
         const res = await fetch(buildApiUrl(baseUrl, model, apiKey), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: chat.contents })
+          body: JSON.stringify({ contents: chat.contents }),
+          signal: controller.signal
         });
         const data = await res.json();
+        if (controller.signal.aborted) return;
+
+        removeThinkingIndicator();
         const reply = data?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || data?.error?.message || "No response.";
         appendMessageElement("model", reply, null, true);
         if (data?.candidates?.[0]?.content?.parts) {
@@ -884,11 +1094,25 @@
         saveChatsStore();
         renderChatHistoryList();
       } catch (err) {
+        removeThinkingIndicator();
+        if (err?.name === "AbortError" || controller.signal.aborted) {
+          return;
+        }
         appendMessageElement("model", "Network error: " + err.message, null, true);
+      } finally {
+        if (activeAbortController === controller) {
+          activeAbortController = null;
+        }
+        setSendingUiState(false);
       }
     }
 
-    document.getElementById("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage(); });
+    document.getElementById("prompt").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !isSending) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
     loadSettings();
   </script>
 </body>
